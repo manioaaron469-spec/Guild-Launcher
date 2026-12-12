@@ -1,7 +1,9 @@
+name: Build Guild Launcher
+
 on:
   workflow_dispatch:
   push:
-    paths: [".github/workflows/build-launcher.yml"]
+    paths: [".github/workflows/build-launcher.yml", "guild.patch"]
 
 jobs:
   build:
@@ -18,81 +20,18 @@ jobs:
           ref: a9d21a810202095b05a5a0817650300d81afd7e2
           submodules: recursive
 
+      - name: Get my files
+        uses: actions/checkout@v6
+        with:
+          path: mine
+
       - name: Apply my changes
         env:
-          HOME_URL: ${{ github.server_url }}/${{ github.repository }}
+          FIREBASE_API_KEY: ${{ secrets.FIREBASE_API_KEY }}
+          FIREBASE_DB_URL: ${{ secrets.FIREBASE_DB_URL }}
         run: |
-          python3 - <<'PY'
-          import os, pathlib, re
-
-          ROOT = pathlib.Path(".")
-          MAIN = ROOT / "ZalithLauncher/src/main"
-          JAVA = MAIN / "java/com/movtery/zalithlauncher"
-          RES = MAIN / "res"
-
-          def sub(path, old, new):
-              text = path.read_text(encoding="utf-8")
-              if text.count(old) != 1:
-                  raise SystemExit(f"Expected exactly one match in {path}: {old!r}")
-              path.write_text(text.replace(old, new), encoding="utf-8")
-
-          name = "Guild Launcher"
-          ident = "GuildLauncher"
-
-          # Name, version and package id
-          props = ROOT / "ZalithLauncher/gradle.properties"
-          sub(props, "launcher_name=ZalithLauncher", f"launcher_name={ident}")
-          sub(props, "launcher_app_name=Zalith Launcher", f"launcher_app_name={name}")
-          sub(props, "launcher_short_name=ZL2", "launcher_short_name=Guild")
-          sub(props, "url_home=https://github.com/ZalithLauncher/ZalithLauncher2", f"url_home={os.environ['HOME_URL']}")
-          sub(props, "launcher_version_name=2.9.2", "launcher_version_name=2.9.2-unofficial")
-          gradle = ROOT / "ZalithLauncher/build.gradle.kts"
-          sub(gradle, "applicationId = zalithPackageName", f'applicationId = "io.github.unofficial.{ident.lower()}"')
-          sub(gradle, 'applicationIdSuffix = ".v2"', "")
-
-          # "Unofficial" label on the home screen and welcome screen (required by the license)
-          label = '"${BuildKeys.LAUNCHER_NAME} (Unofficial modified version)"'
-          main = JAVA / "ui/screens/main/MainScreen.kt"
-          sub(main, "if (festivals.isEmpty()) {", "if (true) {")
-          sub(main, "text = BuildKeys.LAUNCHER_IDENTIFIER,", f"text = {label},")
-          sub(JAVA / "ui/screens/splash/WelcomeScreen.kt", "text = BuildKeys.LAUNCHER_NAME,", f"text = {label},")
-
-          # Never offer the official APK as an "update"
-          activity = JAVA / "ui/activities/MainActivity.kt"
-          sub(activity, "launcherUpgradeViewModel.checkOnAppStart()", "// update check disabled in this build")
-          sub(activity, "private fun checkUpdate() {", """private fun checkUpdate() {
-                  if (true) {
-                      Toast.makeText(this, "Update checks are off in this unofficial build", Toast.LENGTH_SHORT).show()
-                      return
-                  }""")
-
-          # Red theme by default
-          settings = JAVA / "setting/LauncherSettings.kt"
-          sub(settings, "ColorThemeType.DYNAMIC\n", "ColorThemeType.CUSTOM\n")
-          sub(settings, "else ColorThemeType.EMBERMIRE", "else ColorThemeType.CUSTOM")
-          sub(settings, 'intSetting("launcherCustomColor", Color.Blue.toArgb())', 'intSetting("launcherCustomColor", Color(0xFFD32F2F).toArgb())')
-
-          # New icon: an original netherite-style block
-          def icon(colors):
-              top, left, right, mark = colors
-              shapes = [(top, "M54,26L78,40L54,54L30,40z"), (left, "M30,40L54,54L54,82L30,68z"),
-                        (right, "M78,40L54,54L54,82L78,68z"),
-                        (mark, "M54,32L60,35.5L54,39L48,35.5z"), (mark, "M44,40L52,44.7L46,48.2L38,43.5z"),
-                        (mark, "M62,40L70,43.5L63,47.6L56,44z"), (mark, "M34,48L42,52.7L42,59L34,54.3z"),
-                        (mark, "M44,62L50,65.5L50,73L44,69.5z"), (mark, "M59,57L67,52.3L67,58L59,62.7z"),
-                        (mark, "M68,62L74,58.5L74,65L68,68.5z")]
-              paths = "".join(f'<path android:fillColor="{c}" android:pathData="{d}"/>' for c, d in shapes)
-              return ('<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" '
-                      'android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">' + paths + "</vector>\n")
-
-          NETHERITE = ("#5A5257", "#3B3539", "#2A2528", "#766A70")
-          (RES / "drawable/ic_launcher_foreground.xml").write_text(icon(NETHERITE))
-          (RES / "drawable/ic_launcher_monochrome.xml").write_text(icon(("#FFFFFF", "#CCFFFFFF", "#99FFFFFF", "#66FFFFFF")))
-          (RES / "drawable/img_launcher.png").unlink()
-          (RES / "drawable/img_launcher.xml").write_text(icon(NETHERITE))
-          sub(RES / "values/ic_launcher_background.xml", "#FFE08F", "#C62828")
-          print("Customization applied")
-          PY
+          git apply mine/guild.patch
+          printf '<resources><string name="guild_api_key" translatable="false">%s</string><string name="guild_db_url" translatable="false">%s</string></resources>\n' "$FIREBASE_API_KEY" "$FIREBASE_DB_URL" > ZalithLauncher/src/main/res/values/guild_config.xml
 
       - uses: actions/setup-java@v5
         with:
